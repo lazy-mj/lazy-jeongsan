@@ -160,25 +160,38 @@ function diffCell(diffValue) {
   return `<td class="diff-cell${mismatch ? " mismatch" : ""}"${mismatch ? ' title="불일치"' : ""}>${fmt(diffValue)}${srText}</td>`;
 }
 
-// 총계 기준으로 어긋난 항목 이름들 (예: ["집행실적", "잔액"]). 비어 있으면 완전 일치.
-function totalMismatchFields(result) {
-  const t = result.total;
-  const fields = [];
-  if (Math.abs(t.pms.carry - t.ez.carry) > 0.5) fields.push("이월예산");
-  if (Math.abs(t.pms.exec - t.ez.exec) > 0.5) fields.push("실행예산");
-  if (Math.abs(t.pms.actual - t.ez.actual) > 0.5) fields.push("집행실적");
-  if (Math.abs(t.pmsBalance - t.ezBalance) > 0.5) fields.push("잔액");
-  return fields;
+// 어긋난 항목과 그 비목들. 총계만 보면 비목끼리 +/−로 상쇄된 차이를 놓치므로
+// (예: 인건비 +650만, 학생인건비 −650만 → 실행예산 총계는 같음) 비목별·간접비까지 전부 본다.
+// 반환: [{ field: "실행예산", cats: ["인건비", "학생인건비"] }, ...] - 비어 있으면 완전 일치.
+const MISMATCH_FIELDS = [
+  { field: "이월예산", diff: (b) => b.pms.carry - b.ez.carry },
+  { field: "실행예산", diff: (b) => b.pms.exec - b.ez.exec },
+  { field: "집행실적", diff: (b) => b.pms.actual - b.ez.actual },
+  { field: "잔액", diff: (b) => b.pmsBalance - b.ezBalance },
+];
+function mismatchDetails(result) {
+  const blocks = [...result.rows, { category: "간접비", ...result.indirect }];
+  return MISMATCH_FIELDS
+    .map(({ field, diff }) => {
+      const off = blocks.filter((b) => Math.abs(diff(b)) > 0.5);
+      return { field, cats: off.map((b) => b.category), diffs: off.map((b) => ({ category: b.category, diff: diff(b) })) };
+    })
+    .filter((d) => d.cats.length > 0);
 }
 
 function isTotalMismatch(result) {
-  return totalMismatchFields(result).length > 0;
+  return mismatchDetails(result).length > 0;
 }
 
-// "집행실적·잔액 불일치" 같은 결과 문구
+// "실행예산·집행실적·잔액 불일치" 같은 결과 문구
 function mismatchLabel(result) {
-  const fields = totalMismatchFields(result);
-  return fields.length ? `${fields.join("·")} 불일치` : "일치";
+  const details = mismatchDetails(result);
+  return details.length ? `${details.map((d) => d.field).join("·")} 불일치` : "일치";
+}
+
+// 마우스를 올리면 보이는 비목 목록 (예: "실행예산: 인건비, 학생인건비")
+function mismatchTooltip(result) {
+  return mismatchDetails(result).map((d) => `${d.field}: ${d.cats.join(", ")}`).join("\n");
 }
 
 function buildResultTableHtml(result, tableId) {
@@ -337,7 +350,7 @@ function buildResultBlockHtml(item, index) {
       <div class="strip-head${mismatch ? "" : " ok"}">
         <span class="strip-idx">${idxLabel}</span>
         <span class="strip-files">${filesHtml}</span>
-        <span class="strip-status">${iconSvg(mismatch ? "alert" : "check")}${mismatch ? escapeHtml(mismatchLabel(result)) : "완전 일치"}</span>
+        <span class="strip-status"${mismatch ? ` title="${escapeHtml(mismatchTooltip(result))}"` : ""}>${iconSvg(mismatch ? "alert" : "check")}${mismatch ? escapeHtml(mismatchLabel(result)) : "완전 일치"}</span>
         <span class="strip-divider"></span>
         <div class="strip-stats">
           <div class="strip-stat"><div class="l">PMS 총계</div><div class="v">${fmt(result.total.pms.exec)}원</div></div>
@@ -360,19 +373,27 @@ function buildOverviewHtml(items) {
     }
     const r = item.result;
     const mismatch = isTotalMismatch(r);
-    const carryDiff = r.total.pms.carry - r.total.ez.carry;
-    const execDiff = r.total.pms.exec - r.total.ez.exec;
-    const actualDiff = r.total.pms.actual - r.total.ez.actual;
-    const balanceDiff = r.total.pmsBalance - r.total.ezBalance;
+    const details = mismatchDetails(r);
+    // 총계 차액 칸. 총계는 0인데 비목끼리 상쇄된 경우엔 어느 비목이 얼마나 다른지 칸 안에 적어준다.
+    const diffTd = (field) => {
+      const spec = MISMATCH_FIELDS.find((f) => f.field === field);
+      const total = spec.diff(r.total);
+      const d = details.find((x) => x.field === field);
+      if (Math.abs(total) > 0.5 || !d) return `<td>${fmt(total)}</td>`;
+      const shown = d.diffs.slice(0, 3)
+        .map((x) => `<div>${escapeHtml(x.category)} ${x.diff > 0 ? "+" : ""}${fmt(x.diff)}</div>`).join("");
+      const more = d.diffs.length > 3 ? `<div>외 ${d.diffs.length - 3}개</div>` : "";
+      return `<td class="offset-mismatch">${fmt(total)}<div class="offset-note">비목별 차이 있음${shown}${more}</div></td>`;
+    };
     return `
       <tr>
         <td>${i + 1}</td>
         <td>${escapeHtml(item.label)}</td>
-        <td class="${mismatch ? "status-bad" : "status-ok"}">${mismatch ? `⚠ ${escapeHtml(mismatchLabel(r))}` : "✔ 일치"}${r.pairingSuspicious ? '<br><span class="pairing-flag">⚠ 짝 확인?</span>' : ""}</td>
-        <td>${fmt(carryDiff)}</td>
-        <td>${fmt(execDiff)}</td>
-        <td>${fmt(actualDiff)}</td>
-        <td>${fmt(balanceDiff)}</td>
+        <td class="${mismatch ? "status-bad" : "status-ok"}"${mismatch ? ` title="${escapeHtml(mismatchTooltip(r))}"` : ""}>${mismatch ? `⚠ ${escapeHtml(mismatchLabel(r))}` : "✔ 일치"}${r.pairingSuspicious ? '<br><span class="pairing-flag">⚠ 짝 확인?</span>' : ""}</td>
+        ${diffTd("이월예산")}
+        ${diffTd("실행예산")}
+        ${diffTd("집행실적")}
+        ${diffTd("잔액")}
       </tr>
     `;
   }).join("");
