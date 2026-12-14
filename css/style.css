@@ -398,7 +398,32 @@ table.overview td.status-ok { color: var(--success); font-weight: 700; }
 table.overview td.status-bad { color: var(--danger); font-weight: 700; }
 /* 총계 차액은 0인데 비목끼리 상쇄된 차이가 있는 칸 */
 table.overview td.offset-mismatch { background: #FFF8E1; }
-table.overview td .offset-note { margin-top: 4px; font-size: 11.5px; color: var(--danger); font-weight: 600; line-height: 1.45; }
+table.overview td .offset-badge {
+  display: block; margin-top: 3px; font-size: 11.5px; font-weight: 700; color: var(--danger);
+  cursor: help;
+}
+/* 비목별 차이 말풍선: 칸에 마우스를 올리거나 키보드 포커스 시 표시 */
+table.overview td.has-pop { position: relative; }
+table.overview .pop-anchor { display: inline-block; outline: none; }
+table.overview .diff-num { border-bottom: 1px dashed var(--text-muted); cursor: help; }
+table.overview .diff-pop {
+  display: none; position: absolute; z-index: 20; right: 6px; top: calc(100% - 4px);
+  min-width: 220px; max-width: 300px; max-height: 260px; overflow-y: auto;
+  background: #fff; border: 1px solid var(--border); border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
+  padding: 10px 12px; text-align: left; white-space: normal; font-size: 12.5px; color: var(--text);
+}
+table.overview td.has-pop:hover .diff-pop,
+table.overview .pop-anchor:focus .diff-pop,
+table.overview .pop-anchor:focus-within .diff-pop { display: block; }
+table.overview .pop-anchor:focus-visible { box-shadow: 0 0 0 2px var(--primary); border-radius: 4px; }
+table.overview .diff-pop .dp-title { display: block; font-weight: 700; margin-bottom: 6px; color: var(--primary-dark); }
+table.overview .diff-pop .dp-title small { font-weight: 500; color: var(--text-muted); }
+table.overview .diff-pop ul { list-style: none; margin: 0; padding: 0; }
+table.overview .diff-pop li,
+table.overview .diff-pop .dp-total { display: flex; justify-content: space-between; gap: 16px; padding: 2px 0; }
+table.overview .diff-pop li b { color: var(--danger); font-weight: 600; white-space: nowrap; }
+table.overview .diff-pop .dp-total { border-top: 1px solid var(--border); margin-top: 6px; padding-top: 6px; font-weight: 700; }
 
 /* ===== 버튼은 공용 shared/style.css의 .btn / .btn-outline / .btn-action을 그대로 사용 ===== */
 .btn-row { display: flex; gap: 10px; margin-top: 16px; flex-wrap: wrap; justify-content: flex-end; }

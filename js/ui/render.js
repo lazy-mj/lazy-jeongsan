@@ -374,16 +374,26 @@ function buildOverviewHtml(items) {
     const r = item.result;
     const mismatch = isTotalMismatch(r);
     const details = mismatchDetails(r);
-    // 총계 차액 칸. 총계는 0인데 비목끼리 상쇄된 경우엔 어느 비목이 얼마나 다른지 칸 안에 적어준다.
+    // 총계 차액 칸. 비목별 차이가 있으면 마우스를 올렸을 때 전체 목록 말풍선을 보여준다.
+    //  - 총계도 다르면: 숫자에 점선 밑줄만
+    //  - 총계는 0인데 비목끼리 상쇄되면: 노란 칸 + "⚠ 비목 불일치 N건" 배지 (표 높이는 한 줄만 늘어남)
     const diffTd = (field) => {
       const spec = MISMATCH_FIELDS.find((f) => f.field === field);
       const total = spec.diff(r.total);
       const d = details.find((x) => x.field === field);
-      if (Math.abs(total) > 0.5 || !d) return `<td>${fmt(total)}</td>`;
-      const shown = d.diffs.slice(0, 3)
-        .map((x) => `<div>${escapeHtml(x.category)} ${x.diff > 0 ? "+" : ""}${fmt(x.diff)}</div>`).join("");
-      const more = d.diffs.length > 3 ? `<div>외 ${d.diffs.length - 3}개</div>` : "";
-      return `<td class="offset-mismatch">${fmt(total)}<div class="offset-note">비목별 차이 있음${shown}${more}</div></td>`;
+      if (!d) return `<td>${fmt(total)}</td>`;
+      const offset = Math.abs(total) <= 0.5;
+      const list = d.diffs
+        .map((x) => `<li><span>${escapeHtml(x.category)}</span><b>${x.diff > 0 ? "+" : ""}${fmt(x.diff)}</b></li>`).join("");
+      const pop = `<span class="diff-pop" role="tooltip">
+          <span class="dp-title">${field} 비목별 차이 <small>(PMS − ${escapeHtml(r.externalLabel)})</small></span>
+          <ul>${list}</ul>
+          <span class="dp-total"><span>합계</span><b>${fmt(total)}</b></span>
+        </span>`;
+      const trigger = offset
+        ? `${fmt(total)}<span class="offset-badge">⚠ 비목 불일치 ${d.diffs.length}건</span>`
+        : `<span class="diff-num">${fmt(total)}</span>`;
+      return `<td class="has-pop${offset ? " offset-mismatch" : ""}"><span class="pop-anchor" tabindex="0">${trigger}${pop}</span></td>`;
     };
     return `
       <tr>
