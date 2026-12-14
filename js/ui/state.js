@@ -7,7 +7,8 @@
 window.AppState = (() => {
   const state = {
     files: [],  // [{ id, name, grid, type }]
-    pairs: [],  // [{ id, pmsId, ezId }] - 배치 모드에서 사용자가 만든 짝 목록
+    pairs: [],  // [{ id, pmsId, ezId, auto?, score?, code? }] - 배치 모드 짝 목록 (auto=자동으로 채운 짝)
+    rejectedAutoPairs: new Set(), // 사용자가 ✕로 뺀 자동 짝 "pmsId-ezId" - 다시 자동으로 묶지 않음
     resultShown: false,
     lastItems: [], // 마지막으로 계산한 결과들 [{ label, result }] - 엑셀 내보내기가 이 데이터를 사용
   };

@@ -70,8 +70,24 @@ function updateRunState() {
   }
 
   if (pmsFiles.length >= 1 && ezFiles.length >= 1) {
-    hint.textContent = "여러 파일이 인식됐어요. 검증할 PMS·외부시스템(이지바로/RCMS) 짝을 아래에서 만들어주세요. 여러 쌍을 만들면 한 번에 전체 검증합니다.";
-    pairSelect.style.display = "flex";
+    const pairedIds = new Set();
+    AppState.state.pairs.forEach((p) => { pairedIds.add(p.pmsId); pairedIds.add(p.ezId); });
+    const autoCount = AppState.state.pairs.filter((p) => p.auto).length;
+    const leftPms = pmsFiles.filter((f) => !pairedIds.has(f.id));
+    const leftExt = ezFiles.filter((f) => !pairedIds.has(f.id));
+    const canPairMore = leftPms.length > 0 && leftExt.length > 0;
+    const parts = [];
+    if (autoCount) parts.push(`예산 구성이 같은 파일끼리 ${autoCount}쌍을 자동으로 짝지었어요. 맞는지 확인하고, 틀린 짝은 ✕로 빼주세요.`);
+    if (canPairMore) {
+      parts.push(`${autoCount ? "남은" : "자동으로 짝을 찾지 못한"} 파일은 아래에서 직접 짝지어 주세요.`);
+    } else if (leftPms.length || leftExt.length) {
+      const names = [...leftPms, ...leftExt].map((f) => f.name).join(", ");
+      parts.push(`짝이 없는 파일(${names})은 검증에서 빠져요.`);
+    } else {
+      parts.push("모든 파일의 짝이 정해졌어요. 검증을 실행해주세요.");
+    }
+    hint.textContent = parts.join(" ");
+    pairSelect.style.display = canPairMore ? "flex" : "none";
     pairListEl.style.display = AppState.state.pairs.length ? "flex" : "none";
     populatePairSelect(pmsFiles, ezFiles);
     btnLabel.textContent = AppState.state.pairs.length ? `여러 과제 검증 실행 (${AppState.state.pairs.length}개)` : "여러 과제 검증 실행";
@@ -113,10 +129,17 @@ function renderPairList() {
     const pmsFile = AppState.state.files.find((f) => f.id === p.pmsId);
     const ezFile = AppState.state.files.find((f) => f.id === p.ezId);
     const label = `${escapeHtml(pmsFile ? pmsFile.name : "(삭제된 파일)")} ↔ ${escapeHtml(ezFile ? ezFile.name : "(삭제된 파일)")}`;
+    const why = p.auto
+      ? `예산 구성 ${Math.floor(p.score * 100)}% 일치${p.code ? ` · 과제코드 ${p.code}` : ""}`
+      : "";
+    const tag = p.auto
+      ? `<span class="pc-tag auto" title="${escapeHtml(why)}">자동 · ${escapeHtml(why)}</span>`
+      : `<span class="pc-tag manual">직접</span>`;
     return `
-      <div class="pair-chip">
+      <div class="pair-chip${p.auto ? " auto" : ""}">
         <span class="pc-index">${i + 1}</span>
         <span class="pc-label">${label}</span>
+        ${tag}
         <button class="pc-remove" data-remove-pair="${p.id}" title="이 짝 제거" aria-label="${label} 짝 제거">✕</button>
       </div>
     `;
@@ -137,11 +160,25 @@ function diffCell(diffValue) {
   return `<td class="diff-cell${mismatch ? " mismatch" : ""}"${mismatch ? ' title="불일치"' : ""}>${fmt(diffValue)}${srText}</td>`;
 }
 
+// 총계 기준으로 어긋난 항목 이름들 (예: ["집행실적", "잔액"]). 비어 있으면 완전 일치.
+function totalMismatchFields(result) {
+  const t = result.total;
+  const fields = [];
+  if (Math.abs(t.pms.carry - t.ez.carry) > 0.5) fields.push("이월예산");
+  if (Math.abs(t.pms.exec - t.ez.exec) > 0.5) fields.push("실행예산");
+  if (Math.abs(t.pms.actual - t.ez.actual) > 0.5) fields.push("집행실적");
+  if (Math.abs(t.pmsBalance - t.ezBalance) > 0.5) fields.push("잔액");
+  return fields;
+}
+
 function isTotalMismatch(result) {
-  return Math.abs(result.total.pmsBalance - result.total.ezBalance) > 0.5
-    || Math.abs(result.total.pms.exec - result.total.ez.exec) > 0.5
-    || Math.abs(result.total.pms.carry - result.total.ez.carry) > 0.5
-    || Math.abs(result.total.pms.actual - result.total.ez.actual) > 0.5;
+  return totalMismatchFields(result).length > 0;
+}
+
+// "집행실적·잔액 불일치" 같은 결과 문구
+function mismatchLabel(result) {
+  const fields = totalMismatchFields(result);
+  return fields.length ? `${fields.join("·")} 불일치` : "일치";
 }
 
 function buildResultTableHtml(result, tableId) {
@@ -253,14 +290,24 @@ function buildResultBlockHtml(item, index) {
   let balanceCheckHtml = "";
   if (result.externalBalanceCheck) {
     const bc = result.externalBalanceCheck;
+    const ext = escapeHtml(result.externalLabel);
+    const t = result.total.ez;
     const cls = bc.mismatch ? "note-box check mismatch" : "note-box check";
+    const headline = bc.mismatch
+      ? `${ext} 잔액 확인 — ${fmt(Math.abs(bc.diff))}원 차이`
+      : `${ext} 잔액 확인 — 일치`;
+    const compareLine = bc.mismatch
+      ? `${ext} 파일의 사용잔액 <b>${fmt(bc.reported)}원</b> ≠ 이월+실행−집행으로 계산한 잔액 <b>${fmt(bc.recalculated)}원</b>`
+      : `${ext} 파일의 사용잔액 <b>${fmt(bc.reported)}원</b> = 이월+실행−집행으로 계산한 잔액 <b>${fmt(bc.recalculated)}원</b>`;
+    const formulaLine = `계산: 이월 ${fmt(t.carry)} + 실행 ${fmt(t.exec)} − 집행 ${fmt(t.actual)} = ${fmt(bc.recalculated)}원`;
+    const hint = bc.mismatch
+      ? `<br>${ext} 파일에 적힌 잔액과 맞지 않아요. 이월금(계속비 외 별도) 반영 방식 등을 확인해보세요.`
+      : "";
     balanceCheckHtml = `<div class="${cls}">
-      <span class="n-icon">${iconSvg("search")}</span>
-      <div><b>${result.externalLabel} 잔액 원본 대조</b> — 저희가 재계산한 잔액(이월+실행−실적)과
-      ${result.externalLabel} 파일에 원래 적혀있는 "사용잔액"을 비교했습니다.<br>
-      원본: ${fmt(bc.reported)}원 · 재계산: ${fmt(bc.recalculated)}원 ·
-      차이: <b>${fmt(bc.diff)}원</b>
-      ${bc.mismatch ? " — 차이가 있어요. 이월금(계속비 외 별도) 반영 방식 등을 확인해보세요." : " — 일치합니다."}</div>
+      <span class="n-icon">${iconSvg(bc.mismatch ? "alert" : "check")}</span>
+      <div><b>${headline}</b><br>
+      ${compareLine}<br>
+      <span class="note-sub">${formulaLine}</span>${hint}</div>
     </div>`;
   }
 
@@ -290,7 +337,7 @@ function buildResultBlockHtml(item, index) {
       <div class="strip-head${mismatch ? "" : " ok"}">
         <span class="strip-idx">${idxLabel}</span>
         <span class="strip-files">${filesHtml}</span>
-        <span class="strip-status">${iconSvg(mismatch ? "alert" : "check")}${mismatch ? "불일치 항목 있음" : "완전 일치"}</span>
+        <span class="strip-status">${iconSvg(mismatch ? "alert" : "check")}${mismatch ? escapeHtml(mismatchLabel(result)) : "완전 일치"}</span>
         <span class="strip-divider"></span>
         <div class="strip-stats">
           <div class="strip-stat"><div class="l">PMS 총계</div><div class="v">${fmt(result.total.pms.exec)}원</div></div>
@@ -321,7 +368,7 @@ function buildOverviewHtml(items) {
       <tr>
         <td>${i + 1}</td>
         <td>${escapeHtml(item.label)}</td>
-        <td class="${mismatch ? "status-bad" : "status-ok"}">${mismatch ? "⚠ 불일치" : "✔ 일치"}${r.pairingSuspicious ? '<br><span class="pairing-flag">⚠ 짝 확인?</span>' : ""}</td>
+        <td class="${mismatch ? "status-bad" : "status-ok"}">${mismatch ? `⚠ ${escapeHtml(mismatchLabel(r))}` : "✔ 일치"}${r.pairingSuspicious ? '<br><span class="pairing-flag">⚠ 짝 확인?</span>' : ""}</td>
         <td>${fmt(carryDiff)}</td>
         <td>${fmt(execDiff)}</td>
         <td>${fmt(actualDiff)}</td>

@@ -293,6 +293,18 @@ body {
   font-size: 15px;
 }
 .pair-chip .pc-remove:hover { color: var(--danger); }
+/* 자동/직접 짝 구분 태그 */
+.pair-chip .pc-tag {
+  flex-shrink: 0;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.pair-chip .pc-tag.auto { background: #EEF2FF; color: var(--primary-dark); }
+.pair-chip .pc-tag.manual { background: #F3F4F6; color: var(--text-muted); }
+.pair-chip.auto { border-style: dashed; }
 
 /* 다중 결과 블록 - "리포트 헤더 스트립": 헤더 자체를 상태색으로 물들인 한 줄 바 + 표가 하나의 패널로 이어짐 */
 .strip-card {
@@ -375,7 +387,7 @@ table.overview th {
 table.overview th:nth-child(2) { white-space: normal; }
 
 table.overview td:nth-child(1) { text-align: center; } /* 순번 */
-table.overview td:nth-child(3) { text-align: center; white-space: nowrap; } /* 결과(일치/불일치) */
+table.overview td:nth-child(3) { text-align: center; min-width: 130px; max-width: 180px; word-break: keep-all; } /* 결과(일치 / "집행실적·잔액 불일치") */
 table.overview td:nth-child(4),
 table.overview td:nth-child(5),
 table.overview td:nth-child(6),
@@ -493,6 +505,7 @@ table.result td.diff-cell.mismatch {
 .note-box.check.mismatch { background: #FFF4E5; }
 .note-box.check.mismatch .n-icon { background: #B8860B; }
 .note-box.check.mismatch b { color: #8A5A00; }
+.note-box .note-sub { color: var(--text-muted, #6B7280); font-size: 0.95em; }
 
 .note-box.warn { background: #F5F0FF; margin-bottom: 14px; }
 .note-box.warn .n-icon { background: #7C3AED; }
